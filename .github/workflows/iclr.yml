@@ -1,0 +1,279 @@
+name: Watch ICLR website
+
+on:
+  schedule:
+    - cron: "15 */3 * * *"   # every 3 hours
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency: repo-data
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check iclr.cc for changes
+        run: |
+          python3 - <<'PY'
+          import json, os, re, time, html, hashlib, difflib
+          import urllib.request, urllib.parse, urllib.error
+          from datetime import datetime, timezone
+
+          BASE = os.environ.get("ICLR_BASE", "https://iclr.cc")
+          BLOG = os.environ.get("ICLR_BLOG", "https://blog.iclr.cc/feed/")
+          YEAR = "2027"
+          UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
+          MAX_PAGES = 220
+          MAX_CHANGES = 250
+          OUT, STORE = "iclr.json", "iclr-pages.json"
+
+          SEEDS = ["/Conferences/%s/index.html" % YEAR] + ["/Conferences/%s/%s" % (YEAR, p) for p in (
+              "Dates", "Pricing", "VisaTravel", "FinancialAssistance", "PosterInstructions", "AuthorGuide",
+              "AuthorGuidelines", "CameraReady", "CallForPapers", "Hotels", "ChildCare", "Schedule",
+              "CallForSocials", "CallForWorkshops", "Press", "Sponsors", "Mentoring")] + [
+              "/Register2", "/FAQ", "/FAQ/CancellationPolicy", "/FAQ/TransferRegistration", "/Volunteers/volunteerapplication"]
+          ALLOW = [re.compile(p) for p in (r"^/Conferences/%s(/|$)" % YEAR, r"^/FAQ(/|$)", r"^/Register2$", r"^/Volunteers(/|$)")]
+          DENY = re.compile(r"^/(virtual|accounts|set_timezone|Profile|MyStuff|resetpassword|static|media|sponsors/apply|admin|api)(/|$)|\.(png|jpe?g|gif|svg|pdf|css|js|ico|zip|ics)$", re.I)
+          KEY = re.compile(r"regist|visa|hotel|housing|room|camera|poster|deadline|financial|volunteer|student|refund|cancel|letter|travel|venue|schedule|oral|spotlight|slide|video|dietary|badge|check-?in|price|pricing|early", re.I)
+          NOISE = re.compile(r"^(Successful Page Load|Skip to .*|Your time zone is.*|Time zone:.*|.*ICLR uses cookies.*|Accept|Countdown|ICLR logo|Useful links|Contact|Email|Select Year.*)$", re.I)
+          COUNTDOWN = re.compile(r"\b\d+\s*(d|day|days|h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs)\b(\s*\d+\s*(d|days?|h|hrs?|hours?|m|mins?|minutes?|s|secs?)\b)*\s*(left|remaining|ago)?$", re.I)
+          INLINE_NOISE = re.compile(r"Successful Page Load|\b\d+\s*d(?:ays?)?\s+\d+\s*h(?:ours?|rs?)?(?:\s+\d+\s*m(?:ins?)?)?(?:\s+\d+\s*s(?:ecs?)?)?\b|\b\d+\s+days?\s+(?:left|remaining)\b", re.I)
+          DATE_RE = re.compile(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? (\d{1,2})(?:,)? '?(\d{2,4})\b")
+          MONTHS = {m: i + 1 for i, m in enumerate(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])}
+
+
+          def log(*a):
+              print(*a, flush=True)
+
+
+          def now():
+              return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+          def fetch(url, tries=3):
+              """Returns (status, text). status 404/410 means the page is gone; None means a network error."""
+              for i in range(tries):
+                  try:
+                      req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"})
+                      with urllib.request.urlopen(req, timeout=30) as r:
+                          return r.status, r.read().decode(r.headers.get_content_charset() or "utf-8", "replace"), r.geturl()
+                  except urllib.error.HTTPError as e:
+                      if e.code in (404, 410):
+                          return e.code, "", url
+                      if e.code in (401, 403):
+                          return e.code, "", url
+                  except Exception:
+                      pass
+                  time.sleep(2 * (i + 1))
+              return None, "", url
+
+
+          def norm(u):
+              p = urllib.parse.urlparse(u)
+              host = p.netloc.lower().replace("www.", "")
+              base_host = urllib.parse.urlparse(BASE).netloc.lower().replace("www.", "")
+              if host and host != base_host:
+                  return None
+              path = re.sub(r"/+$", "", p.path) or "/"
+              if DENY.search(path) or not any(a.search(path) for a in ALLOW):
+                  return None
+              return path
+
+
+          def clean(s):
+              s = re.sub(r"<[^>]+>", " ", s)
+              return re.sub(r"\s+", " ", html.unescape(s)).strip()
+
+
+          def extract(page):
+              t = re.search(r"<title[^>]*>(.*?)</title>", page, re.S | re.I)
+              title = clean(t.group(1)) if t else ""
+              body = page
+              i = page.find('id="main"')
+              if i >= 0:
+                  body = page[page.find(">", i) + 1:]
+                  for marker in ("<footer", "ICLR logo", 'class="footer'):
+                      j = body.find(marker)
+                      if j > 0:
+                          body = body[:j]
+                          break
+              body = re.sub(r"(?is)<(script|style|noscript|svg|nav|button)\b.*?</\1>", " ", body)
+              body = re.sub(r"(?i)</t[dh]>", " | ", body)
+              body = re.sub(r"(?i)<(br|/p|/div|/li|/tr|/h[1-6]|/section|/table|/ul|/ol|hr)\b[^>]*>", "\n", body)
+              lines = []
+              for ln in clean_lines(re.sub(r"<[^>]+>", " ", body)):
+                  if NOISE.match(ln) or COUNTDOWN.fullmatch(ln):
+                      continue
+                  ln = INLINE_NOISE.sub(" ", ln)
+                  ln = re.sub(r"\s+", " ", re.sub(r"(\|\s*)+$", "", ln)).strip(" |")
+                  if ln and (not lines or lines[-1] != ln):
+                      lines.append(ln)
+              return title, lines
+
+
+          def clean_lines(text):
+              for ln in html.unescape(text).split("\n"):
+                  ln = re.sub(r"\s+", " ", ln).strip(" \u00a0")
+                  if ln:
+                      yield ln
+
+
+          def links(page):
+              return re.findall(r'href=["\']([^"\'#]+)', page, re.I)
+
+
+          def parse_dates(page):
+              out, seen = [], set()
+              for row in re.findall(r"(?is)<tr\b.*?</tr>", page):
+                  cells = [clean(c) for c in re.findall(r"(?is)<t[dh]\b[^>]*>(.*?)</t[dh]>", row)]
+                  for k, c in enumerate(cells):
+                      m = DATE_RE.search(c)
+                      if not m:
+                          continue
+                      name = next((x for x in reversed(cells[:k]) if re.search(r"[A-Za-z]{3}", x) and not DATE_RE.search(x)), "")
+                      if not name:
+                          break
+                      y = int(m.group(3))
+                      y = y + 2000 if y < 100 else y
+                      iso = "%04d-%02d-%02d" % (y, MONTHS[m.group(1)[:3]], int(m.group(2)))
+                      key = (name, iso)
+                      if key not in seen:
+                          seen.add(key)
+                          out.append({"name": name, "date": iso, "raw": c})
+                      break
+              return out
+
+
+          def blog_posts():
+              st, txt, _ = fetch(BLOG, tries=2)
+              if st != 200 or not txt:
+                  return []
+              posts = []
+              for blk in re.findall(r"(?is)<item\b.*?</item>", txt):
+                  t = re.search(r"(?is)<title>(.*?)</title>", blk)
+                  l = re.search(r"(?is)<link>(.*?)</link>", blk)
+                  d = re.search(r"(?is)<pubDate>(.*?)</pubDate>", blk)
+                  if t and l:
+                      posts.append({"title": clean(re.sub(r"<!\[CDATA\[|\]\]>", "", t.group(1))), "url": l.group(1).strip(), "date": (d.group(1).strip() if d else "")})
+              return posts
+
+
+          def load(path, default):
+              try:
+                  with open(path) as f:
+                      return json.load(f)
+              except Exception:
+                  return default
+
+
+          def main():
+              store = load(STORE, {"pages": {}, "blog": []})
+              out = load(OUT, {"changes": []})
+              baseline = not store["pages"]
+              pages = store["pages"]
+              changes = []
+              stamp = now()
+
+              queue = list(dict.fromkeys(SEEDS + list(pages.keys())))
+              seen, fetched, dates = set(), 0, None
+              while queue and fetched < MAX_PAGES:
+                  path = queue.pop(0)
+                  if path in seen:
+                      continue
+                  seen.add(path)
+                  status, page, final = fetch(BASE + path)
+                  fetched += 1
+                  time.sleep(0.6)
+                  if status is None or status in (401, 403):
+                      continue  # network hiccup or login wall: leave the stored copy alone
+                  if status in (404, 410):
+                      if path in pages and not pages[path].get("gone"):
+                          pages[path]["gone"] = True
+                          changes.append({"at": stamp, "type": "removed", "url": BASE + path, "title": pages[path].get("title") or path, "added": [], "removed": []})
+                      continue
+                  fp = norm(final) or path
+                  title, lines = extract(page)
+                  h = hashlib.sha1("\n".join(lines).encode()).hexdigest()
+                  prev = pages.get(path)
+                  if prev is None:
+                      pages[path] = {"title": title, "lines": lines, "hash": h, "first": stamp, "last": stamp}
+                      if not baseline:
+                          changes.append({"at": stamp, "type": "new", "url": BASE + path, "title": title or path, "added": lines[:12], "removed": []})
+                  elif prev.get("hash") != h or prev.get("gone"):
+                      old = prev.get("lines", [])
+                      diff = list(difflib.ndiff(old, lines))
+                      added = [d[2:] for d in diff if d.startswith("+ ")]
+                      removed = [d[2:] for d in diff if d.startswith("- ")]
+                      pages[path] = {"title": title, "lines": lines, "hash": h, "first": prev.get("first", stamp), "last": stamp}
+                      if added or removed or prev.get("gone"):
+                          changes.append({"at": stamp, "type": "changed" if not prev.get("gone") else "new", "url": BASE + path, "title": title or path,
+                                          "added": added[:12], "removed": removed[:6], "more": max(0, len(added) - 12)})
+                  if path == "/Conferences/%s/Dates" % YEAR:
+                      dates = parse_dates(page)
+                  for l in links(page):
+                      n = norm(urllib.parse.urljoin(BASE + fp, html.unescape(l)))
+                      if n and n not in seen:
+                          queue.append(n)
+
+              known = set(store.get("blog", []))
+              for p in blog_posts():
+                  if p["url"] not in known:
+                      known.add(p["url"])
+                      if not baseline:
+                          changes.append({"at": stamp, "type": "blog", "url": p["url"], "title": p["title"], "added": [p["date"]] if p["date"] else [], "removed": []})
+              store["blog"] = sorted(known)
+
+              for c in changes:
+                  c["important"] = bool(KEY.search(" ".join([c["url"], c["title"]] + c["added"] + c["removed"])))
+              if baseline:
+                  changes.append({"at": stamp, "type": "info", "url": BASE + SEEDS[0], "title": "Started watching %d iclr.cc pages" % len(pages), "added": [], "removed": [], "important": False})
+
+              out["changes"] = (changes + out.get("changes", []))[:MAX_CHANGES]
+              out["checked"] = stamp
+              out["watched"] = sum(1 for p in pages.values() if not p.get("gone"))
+              if dates is not None:
+                  out["dates"] = dates
+              out["pages"] = sorted([{"url": BASE + k, "title": v.get("title", ""), "last": v.get("last", "")} for k, v in pages.items() if not v.get("gone")], key=lambda x: x["url"])
+              alert = [c for c in changes if c.get("important") and c["type"] != "info"]
+              if alert and not baseline:
+                  lines = ["ICLR 2027 website changed. Open your tracker's ICLR tab for details.", ""]
+                  for c in alert[:20]:
+                      lines.append("- **%s** (%s): %s" % (c["title"], c["type"], c["url"]))
+                      for x in c["added"][:3]:
+                          lines.append("  - %s" % x[:200])
+                  with open("iclr-alert.md", "w") as f:
+                      f.write("\n".join(lines) + "\n")
+              with open(STORE, "w") as f:
+                  json.dump(store, f, ensure_ascii=False, separators=(",", ":"))
+              with open(OUT, "w") as f:
+                  json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
+              log("Fetched %d pages, %d changes, %d dates" % (fetched, len(changes), len(out.get("dates", []))))
+
+
+          if __name__ == "__main__":
+              main()
+          PY
+
+      - name: Email me about important changes
+        if: hashFiles('iclr-alert.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --title "ICLR 2027 update $(date -u +'%b %d, %H:%M UTC')" --body-file iclr-alert.md
+          rm iclr-alert.md
+
+      - name: Save results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add iclr.json iclr-pages.json
+          git diff --cached --quiet && exit 0
+          git commit -m "ICLR watch"
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && exit 0; sleep 5; done
+          exit 1
