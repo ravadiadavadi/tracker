@@ -185,6 +185,31 @@ a.primary{font:600 .95rem "Figtree",sans-serif;background:var(--teal);color:var(
 .daily span{font-size:.85rem;color:var(--muted)}
 .daily.done{background:var(--card)}
 #solo summary{margin-top:4px}
+.iclr-hero{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-end;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--plum);border-radius:14px;padding:16px 18px;margin-top:18px}
+.iclr-hero .big{font:700 2.6rem/1 "Bricolage Grotesque",sans-serif;color:var(--plum)}
+.iclr-hero .big span{font-size:1rem;color:var(--muted);font-weight:500}
+.iclr-hero .paper{margin-top:8px;font-weight:600}
+.iclr-hero .prog{min-width:160px;display:grid;gap:2px;font-size:.9rem}
+.iclr-hero .prog span{color:var(--muted);font-size:.82rem}
+.badge{font:600 .75rem "Figtree",sans-serif;background:var(--plum);color:#fff;border-radius:999px;padding:2px 8px;vertical-align:middle}
+.change .t{font-weight:600;color:var(--ink);text-decoration:none}
+.change .t:hover{text-decoration:underline}
+.change.unseen{background:color-mix(in srgb,var(--plum-soft) 60%,var(--card))}
+.change.imp{border-left:3px solid var(--plum)}
+.newdot{color:var(--plum)}
+.diff{list-style:none;margin:6px 0 0;padding:0;font-size:.85rem}
+.diff li{padding:2px 8px;border-radius:4px;margin-top:2px;word-break:break-word}
+.diff .add{background:var(--teal-soft)}
+.diff .rem{background:color-mix(in srgb,var(--red) 12%,transparent);text-decoration:line-through;color:var(--muted)}
+.ck-list{list-style:none;margin:6px 0 0;padding:0}
+.ck-item{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.ck-item:first-child{border-top:0}
+.ck-item input[type=checkbox]{margin-top:2px}
+.ck-item .t{font-weight:500}
+.ck-item .m{font-size:.85rem;color:var(--muted);margin-top:2px}
+.ck-item.done .t{text-decoration:line-through;color:var(--muted)}
+.ck-item .lnk{font-size:.82rem;color:var(--teal)}
+@media (max-width:560px){.ck-item{grid-template-columns:24px 1fr}.ck-item .right{grid-column:2;justify-content:flex-start}}
 </style>
 </head>
 <body>
@@ -206,11 +231,6 @@ function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2
 function hash(s){var h=2166136261;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
 var TODAY=iso(new Date());
 
-var STATUSES=["To email","Emailed","Followed up","Replied","Meeting set","Declined","No reply"];
-var CLOSED={"Declined":1,"No reply":1};
-var SSTAT=["Researching","Preparing","Submitted","Interview","Admitted","Waitlisted","Rejected","Withdrawn"];
-var SDONE={"Submitted":1,"Interview":1,"Admitted":1,"Waitlisted":1,"Rejected":1,"Withdrawn":1};
-var SCHECKS=["SOP","CV","LORs","Transcripts","Test scores","Fee paid"];
 var DEFAULT_FEEDS=[
  ["Sander Dieleman","https://sander.ai/feed.xml"],
  ["Francis Bach","https://francisbach.com/feed/"],
@@ -223,14 +243,15 @@ var DEFAULT_FEEDS=[
 ];
 
 function fresh(){
-  return {v:2,tasks:[],profs:[],schools:[],habits:[{id:"breath",name:"Breathing exercises"},{id:"core",name:"Core and back routine"},{id:"reading",name:"Read an article"}],log:{},startDate:TODAY,
-    feeds:DEFAULT_FEEDS.map(function(f){return{id:uid(),name:f[0],url:f[1]}}),read:{},pick:{date:"",salt:0},nm:{start:"",history:[],show:false},m3:1,m4:1};
+  return {v:2,tasks:[],habits:[{id:"breath",name:"Breathing exercises"},{id:"core",name:"Core and back routine"},{id:"reading",name:"Read an article"}],log:{},startDate:TODAY,
+    feeds:DEFAULT_FEEDS.map(function(f){return{id:uid(),name:f[0],url:f[1]}}),read:{},pick:{date:"",salt:0},nm:{start:"",history:[],show:false},m3:1,m4:1,iclr:null};
 }
 var state;
 try{state=JSON.parse(localStorage.getItem(LS)||"null");}catch(e){state=null}
 if(!state){state=fresh();try{var old=JSON.parse(localStorage.getItem("oct-sprint-state")||"null");if(old&&old.log)state.log=old.log;}catch(e){}}
 function migrateState(d){
-  var f=fresh();["tasks","profs","schools","habits","log","feeds","read","pick","startDate","nm"].forEach(function(k){if(d[k]==null)d[k]=f[k]});
+  var f=fresh();["tasks","habits","log","feeds","read","pick","startDate","nm"].forEach(function(k){if(d[k]==null)d[k]=f[k]});
+  delete d.profs;delete d.schools;
   if(!d.m4){if(!d.habits.some(function(x){return x.id==="reading"}))d.habits.push({id:"reading",name:"Read an article"});d.m4=1;d._migrated=true;}
   if(!d.m3){d.feeds=d.feeds.filter(function(x){return!/janestreet\.com|microsoft\.com/i.test(x.url)});d.m3=1;d._migrated=true;}
   return d;
@@ -245,7 +266,7 @@ function lsSet(k,v){try{if(v)localStorage.setItem(k,v);else localStorage.removeI
 var SYNC={token:lsGet("tracker-token"),gist:lsGet("tracker-gist"),login:lsGet("tracker-login"),status:"",at:0,timer:null,busy:false};
 var viewer={owner:"",at:0,error:"",loaded:false};
 if(VIEW){state=fresh();state.feeds=[];}
-var ui={tab:"tasks",offset:-2,showDone:false,feedFilter:"all",loading:{},q:"",hideRead:false,limit:50,pace:"coherent",pmin:5};
+var ui={iclrAll:false,iclrLimit:30,tab:"tasks",offset:-2,showDone:false,feedFilter:"all",loading:{},q:"",hideRead:false,limit:50,pace:"coherent",pmin:5};
 var saveMsg="Saved";
 
 /* ---------- routines ---------- */
@@ -279,27 +300,27 @@ function whenText(date,done){if(done)return"Done";if(!date)return"No date";var d
   if(d<0)return(-d)+"d overdue";if(d===0)return"Today";if(d===1)return"Tomorrow";return fmt(date);}
 function streak(id){var n=0,day=TODAY;if(!(state.log[day]&&state.log[day][id]))day=addDays(day,-1);
   while(state.log[day]&&state.log[day][id]){n++;day=addDays(day,-1);}return n;}
-function profAction(p){if(CLOSED[p.status])return"";return{"To email":"Email","Emailed":"Follow up","Followed up":"Check reply","Replied":"Respond","Meeting set":"Meeting"}[p.status]||"";}
 function phaseFor(list){var n=Math.max(0,diff(state.startDate,TODAY));return list.filter(function(p){return n>=p.from&&n<=p.to})[0]||list[0];}
 function byKey(k){return function(a,b){var x=a[k]||"9999",y=b[k]||"9999";return x<y?-1:x>y?1:0}}
 
 /* ---------- render ---------- */
 function render(){
   var chip=VIEW?(viewer.error?"Couldn't load: "+viewer.error:viewer.loaded?"View only · updated "+timeAgo(state.updatedAt||viewer.at):"Loading…"):(SYNC.token&&SYNC.gist?(SYNC.status||"Synced"):saveMsg);
-  var title=VIEW?(viewer.loaded?esc(state.greeting||"Welcome Mrs. Rohith"):"Tracker"):"Welcome Master Rohith";
+  var title=VIEW?(viewer.loaded?esc(state.greeting||"Welcome Mrs. Rohith"):"Tracker"):"Hi Rohith";
   var h='<div class="wrap'+(VIEW?" ro":"")+'"><div class="top"><div><h1>'+title+'</h1><p class="sub">'+fmt(TODAY)+'</p></div><span class="chip" id="save" role="status">'+esc(chip)+'</span></div>';
   h+=timeline();
   h+='<div class="tabs" role="tablist">';
-  [["tasks","Tasks"],["profs","Professors"],["schools","Schools"],["reading","Reading"],["daily","Daily"]].concat(VIEW?[]:[["backup","Sync & backup"]]).forEach(function(t){
+  [["tasks","Tasks"],["iclr","ICLR 2027"+(unseenCount()?" ●":"")],["reading","Reading"],["daily","Daily"]].concat(VIEW?[]:[["backup","Sync & backup"]]).forEach(function(t){
     h+='<button class="tab" role="tab" data-tab="'+t[0]+'" aria-selected="'+(ui.tab===t[0])+'">'+t[1]+'</button>';});
   h+='</div>';
-  h+=({tasks:tasksView,profs:profsView,schools:schoolsView,reading:readingView,daily:dailyView,backup:backupView}[ui.tab])();
+  h+=({tasks:tasksView,iclr:iclrView,reading:readingView,daily:dailyView,backup:backupView}[ui.tab])();
   h+='</div>';
   IMAP=null;var y=window.scrollY,root=document.getElementById("root");root.innerHTML=h;window.scrollTo(0,y);
   if(VIEW)[].forEach.call(root.querySelectorAll("input,select,textarea"),function(el){if(!el.closest(".pctl")&&!el.classList.contains("keep"))el.disabled=true;});
 }
 
 function timeline(){
+  if(!VIEW)iclrState();
   var start=addDays(TODAY,ui.offset),end=addDays(start,13);
   var h='<div class="tlbar"><span class="rng">'+fmt(start)+' to '+fmt(end)+'</span><div class="nav">'+
     '<button class="ghost" data-shift="-7" aria-label="Previous week">‹</button><button class="ghost" data-shift="0">Today</button><button class="ghost" data-shift="7" aria-label="Next week">›</button></div></div>';
@@ -308,12 +329,12 @@ function timeline(){
     var ds=addDays(start,i),dd=parse(ds),cls="day";
     if(dd.getDay()===0||dd.getDay()===6)cls+=" wknd";if(ds===TODAY)cls+=" today";
     h+='<div class="'+cls+'"><div class="d">'+WD[dd.getDay()]+'</div><div class="n">'+dd.getDate()+'</div>'+((i===0||dd.getDate()===1)?'<div class="mo">'+MO[dd.getMonth()]+'</div>':'');
-    state.schools.forEach(function(s){if(s.deadline===ds&&!SDONE[s.status])h+='<span class="pin school" title="'+esc("Deadline: "+s.name)+'">'+esc(s.name)+'</span>';});
+    if(ds===(state.iclr&&state.iclr.start||"2027-04-26"))h+='<span class="pin school" title="ICLR 2027 starts">ICLR starts</span>';
+    if(state.iclr&&state.iclr.items)state.iclr.items.forEach(function(it){if(!it.done&&itemDue(it)===ds)h+='<span class="pin school'+(ds<TODAY?" late":"")+'" title="'+esc("ICLR: "+it.text)+'">'+esc(it.text)+'</span>';});
     state.tasks.forEach(function(t){if(t.date===ds){var st=taskStatus(t);h+='<span class="pin'+(st==="done"?" done":"")+(st==="late"?" late":"")+'" title="'+esc(t.title)+'">'+esc(t.title)+'</span>';}});
-    state.profs.forEach(function(p){var a=profAction(p);if(a&&p.next===ds)h+='<span class="pin prof'+(ds<TODAY?" late":"")+'" title="'+esc(a+": "+p.name)+'">'+esc(a+": "+p.name)+'</span>';});
     h+='</div>';
   }
-  h+='</div></div><div class="legend"><span><i class="sw" style="background:var(--teal-soft)"></i>Today</span><span><i class="sw"></i>Task</span><span><i class="sw" style="border-color:var(--gold)"></i>Professor</span><span><i class="sw" style="border-color:var(--plum)"></i>School deadline</span><span><i class="sw" style="border-color:var(--red)"></i>Overdue</span></div>';
+  h+='</div></div><div class="legend"><span><i class="sw" style="background:var(--teal-soft)"></i>Today</span><span><i class="sw"></i>Task</span><span><i class="sw" style="border-color:var(--plum)"></i>ICLR</span><span><i class="sw" style="border-color:var(--red)"></i>Overdue</span></div>';
   return h;
 }
 
@@ -336,65 +357,149 @@ function taskRow(t){
     '<button class="del" data-deltask="'+t.id+'" aria-label="Remove task">×</button></div></li>';
 }
 
-function profsView(){
-  var counts={};state.profs.forEach(function(p){counts[p.status]=(counts[p.status]||0)+1});
-  var h='<div class="form"><label>Name<input type="text" id="pn" placeholder="Prof. name"></label><label>University<input type="text" id="pu"></label>'+
-    '<label>Email address<input type="email" id="pe"></label><label>Plan to email on<input type="date" id="pd" value="'+TODAY+'"></label>'+
-    '<button class="primary" data-act="addProf">Add professor</button></div>';
-  h+='<h2>Outreach ('+state.profs.length+')</h2>';
-  if(state.profs.length)h+='<div class="stats">'+STATUSES.filter(function(s){return counts[s]}).map(function(s){return'<span class="stat"><b>'+counts[s]+'</b>'+s+'</span>'}).join("")+'</div>';
-  var list=state.profs.slice().sort(function(a,b){var ca=CLOSED[a.status]?1:0,cb=CLOSED[b.status]?1:0;if(ca!==cb)return ca-cb;return(a.next||"9999")<(b.next||"9999")?-1:1;});
-  if(!list.length)h+='<div class="list"><div class="empty">No professors yet. Add one above to start tracking.</div></div>';
-  list.forEach(function(p){
-    var a=profAction(p),due=a&&p.next&&p.next<=TODAY;
-    h+='<div class="pcard'+(due?" flag":"")+(CLOSED[p.status]?" closed":"")+'"><div class="phead"><div><div class="pname">'+esc(p.name)+'</div>'+
-      '<div class="pmeta">'+esc(p.uni||"")+(p.email?(p.uni?' · ':'')+'<a href="mailto:'+esc(p.email)+'" style="color:var(--teal)">'+esc(p.email)+'</a>':'')+'</div></div>'+
-      '<button class="del" data-delprof="'+p.id+'" aria-label="Remove '+esc(p.name)+'">×</button></div>'+
-      '<div class="pgrid"><label>Status<select data-pf="status" data-pid="'+p.id+'">'+STATUSES.map(function(s){return'<option'+(s===p.status?" selected":"")+'>'+s+'</option>'}).join("")+'</select></label>'+
-      '<label>Emailed on<input type="date" data-pf="sent" data-pid="'+p.id+'" value="'+esc(p.sent||"")+'"></label>'+
-      '<label>Next step on<input type="date" data-pf="next" data-pid="'+p.id+'" value="'+esc(p.next||"")+'"></label></div>'+
-      (due?'<div class="hint">'+esc(a)+' '+(p.next===TODAY?"today":"was due "+fmt(p.next))+'</div>':(a&&p.next?'<div class="pmeta" style="margin-top:8px">'+esc(a)+': '+fmt(p.next)+'</div>':''))+
-      '<textarea class="pnotes" data-pf="notes" data-pid="'+p.id+'" placeholder="Notes: papers read, what you mentioned, their reply…" aria-label="Notes">'+esc(p.notes||"")+'</textarea></div>';
+/* ---------- ICLR ---------- */
+var ICLR={data:null,status:"",loading:false};
+var ICLR_URL="https://iclr.cc/Conferences/2027";
+var PHASES=[
+ {id:"now",name:"Now: before you fly to Singapore",when:"Late December to Jan 8"},
+ {id:"jan",name:"In Singapore: register and apply for the US visa",when:"January, as soon as your Student Pass and NTU card are ready"},
+ {id:"visa",name:"After the visa: book travel",when:"February to March"},
+ {id:"prep",name:"Prepare to present",when:"March to April"},
+ {id:"go",name:"At ICLR in San Francisco",when:"Apr 26–30"}
+];
+// d: suggested due date; dk: name of an official date on the ICLR Dates page that overrides it once announced
+var ICLR_SEED=[
+ ["now","Create an iclr.cc account using the same email as your OpenReview profile","Then open My Stuff on iclr.cc and check your paper is listed. If it isn't, add that email to your iclr.cc profile.","https://iclr.cc/MyStuff","2026-12-27"],
+ ["now","Check registration prices and rules when registration opens (Dec 23, 10 AM PST = 11:30 PM IST)","Look for the student price, the early-registration deadline and the cancellation deadline. Don't pay yet unless you already have proof of student status.","https://iclr.cc/Conferences/2027/Pricing","2026-12-24"],
+ ["now","Ask your advisor and CCDS about conference travel funding","Ask what they cover (registration, flights, hotel, per diem), whether you need approval before booking, and which receipts to keep.","","2027-01-05"],
+ ["now","Do the camera-ready version on OpenReview","De-anonymize, fold in what you promised reviewers, keep the main text within the page limit (10 pages in recent years), and add code links. Watch OpenReview and the Author Guide for the exact deadline.","https://iclr.cc/Conferences/2027/AuthorGuidelines","","Camera"],
+ ["now","Check your passport is valid until at least October 2027","The US generally wants it valid six months beyond your stay. Renewing from Singapore takes time, so check now.","","2027-01-05"],
+ ["jan","Get your Student Pass and NTU matriculation card","You need the NTU student ID to register at the student rate, and the Student Pass to show you live in Singapore when applying for the US visa.","","2027-01-12"],
+ ["jan","Register for ICLR at the student rate","As the student first author, your student registration covers the paper (one registration per paper is required; one covers all your papers). Upload your NTU card, and keep the physical card for check-in. Register before the early-pricing deadline.","https://iclr.cc/Register2","2027-01-15","Early Registration"],
+ ["jan","Generate the ICLR visa invitation letter","It's available only after registering: go to your registration and choose Visa Letter of Invitation.","https://iclr.cc/Register2","2027-01-16"],
+ ["jan","Fill in the DS-160 for a B1/B2 visa and pay the visa fee","Choose Singapore as your interview location. Purpose: attending a scientific conference (B1). Check the current fee on the US Embassy Singapore site.","https://ceac.state.gov/genniv/","2027-01-20"],
+ ["jan","Book the US visa interview at the US Embassy in Singapore","Since Sept 2025 the US asks applicants to apply in their country of nationality or residence. Your Student Pass makes Singapore your residence, and Singapore's waits have recently been under 2 weeks.","https://www.ustraveldocs.com/sg/","2027-01-22"],
+ ["jan","Gather visa interview documents","Passport, DS-160 confirmation, fee receipt, photo, ICLR invitation letter, registration receipt, paper acceptance email, Student Pass, NTU enrollment or advisor letter confirming you'll return, funding letter or bank statements, and a draft itinerary.","","2027-02-05"],
+ ["jan","Attend the visa interview, by March 17 at the latest","ICLR refunds your registration if you applied for your visa before March 17, 2027 and it's denied or not answered in time. Aim for early February.","https://iclr.cc/Conferences/2027/Pricing","2027-02-10"],
+ ["jan","Apply for ICLR Financial Assistance and Volunteering","Student first authors are a priority group. Volunteering a shift has refunded the registration fee in past years. Last year's deadlines were early March.","https://iclr.cc/Conferences/2027/FinancialAssistance","2027-02-20","Financial Assistance"],
+ ["visa","Book your hotel through the official ICLR Housing Portal only","Use a refundable rate and share a room if you can (ICLR doesn't arrange room sharing). Ignore emails from other booking sites: they're often scams. If the portal opens before your visa, book a cancellable room early.","https://iclr.cc/Conferences/2027/index.html","2027-02-28","Hotel"],
+ ["visa","Book flights Singapore → San Francisco","Arrive Apr 24 or 25 to recover from jet lag before the main conference (Apr 26–28). Return after the workshops end (Apr 30) if you're attending them.","","2027-03-05"],
+ ["visa","Buy travel health insurance that covers the USA","US medical care is very expensive. Check whether NTU's student insurance covers overseas conference travel; if not, buy a policy for the full trip.","","2027-03-05"],
+ ["visa","Tell NTU and your advisor your travel dates","Check whether CCDS needs leave or travel approval, and that your Student Pass stays valid for re-entering Singapore.","","2027-03-10"],
+ ["prep","Submit your dietary preference","Last year this was due at the end of March.","https://iclr.cc/Register2","2027-03-28","Dietary"],
+ ["prep","Pick your poster topic and session in My Stuff","Do it before the topic deadline so your poster is grouped with related work.","https://iclr.cc/MyStuff","2027-04-01","Topic"],
+ ["prep","Make the poster and a short pitch","Follow the size in the Poster Guide when it's posted (landscape for the main conference in recent years). Practise a 1-minute and a 5-minute version.","https://iclr.cc/Conferences/2027/PosterInstructions","2027-04-10","Poster"],
+ ["prep","Upload the poster PNG, thumbnail and slides, and record the video if asked","Video recording requests usually come by email from SlidesLive.","https://iclr.cc/MyStuff","2027-04-15"],
+ ["prep","Print the poster and pack a poster tube","Print in Singapore or use ICLR's printing service, which delivers to the venue.","","2027-04-18"],
+ ["prep","Get US cash or a card with no foreign fees, an eSIM or roaming plan, and a US plug adapter","The US uses type A/B plugs.","","2027-04-20"],
+ ["go","Carry your physical NTU student card for badge pickup","The student rate requires it at check-in.","",""],
+ ["go","Present at your poster session","Arrive 10–15 minutes early, put the poster up no more than an hour before, and use only the tape provided.","",""],
+ ["go","Keep every receipt for reimbursement","Boarding passes, hotel folio, registration receipt, taxis and meals if your funding covers them.","",""]
+];
+function iclrState(){
+  if(!state.iclr)state.iclr={seen:"",paper:"",start:"2027-04-26",items:null};
+  if(!state.iclr.items){state.iclr.items=ICLR_SEED.map(function(r,i){return{id:"s"+i,phase:r[0],text:r[1],detail:r[2],link:r[3],due:r[4]||"",dk:r[5]||"",done:false}});}
+  return state.iclr;
+}
+function dataUrls(file){
+  var h=location.hostname,parts=location.pathname.split("/").filter(Boolean),v=Math.floor(Date.now()/600000),u=[];
+  if(/\.github\.io$/i.test(h)){var user=h.split(".")[0],repo=(parts.length&&!/\.html?$/i.test(parts[0]))?parts[0]:h;
+    u.push("https://raw.githubusercontent.com/"+user+"/"+repo+"/main/"+file+"?v="+v);}
+  u.push(file+"?v="+v);
+  return u;
+}
+function loadIclr(){
+  if(ICLR.loading)return;ICLR.loading=true;
+  var urls=dataUrls("iclr.json"),i=0;
+  (function next(){
+    if(i>=urls.length){ICLR.loading=false;ICLR.status="missing";rerenderIf("iclr");return;}
+    fetchWithTimeout(urls[i++],20000).then(function(t){var d=JSON.parse(t);if(!d||!d.changes)throw new Error("bad");
+      ICLR.data=d;ICLR.status="ok";ICLR.loading=false;render();}).catch(next);
+  })();
+}
+function rerenderIf(tab){if(ui.tab===tab)render();}
+function officialDate(dk){
+  if(!dk||!ICLR.data||!ICLR.data.dates)return"";
+  var re=new RegExp(dk,"i"),m=ICLR.data.dates.filter(function(x){return re.test(x.name)});
+  return m.length?m[0].date:"";
+}
+function itemDue(it){var o=officialDate(it.dk),d=it.due||"";return o&&d?(o<d?o:d):(o||d);}
+function unseenCount(){
+  if(!ICLR.data)return 0;var s=(state.iclr&&state.iclr.seen)||"";
+  return ICLR.data.changes.filter(function(c){return c.type!=="info"&&c.at>s}).length;
+}
+function iclrView(){
+  var I=iclrState(),items=I.items,done=items.filter(function(x){return x.done}).length;
+  var dl=Math.max(0,diff(TODAY,I.start));
+  var h='<div class="iclr-hero"><div><div class="big">'+dl+'<span> days to ICLR</span></div>'+
+    '<div class="sub" style="margin:4px 0 0">Apr 26–30, 2027 · Moscone Center, San Francisco · main conference Apr 26–28, workshops Apr 29–30</div>'+
+    (I.paper?'<div class="paper">'+esc(I.paper)+'</div>':'')+'</div>'+
+    '<div class="prog"><b>'+done+' of '+items.length+'</b><span>checklist done</span><div class="bar"><i style="width:'+Math.round(done/Math.max(1,items.length)*100)+'%"></i></div></div></div>';
+  if(!VIEW)h+='<div class="form" style="grid-template-columns:1fr auto"><label>Paper title<input type="text" id="ipaper" value="'+esc(I.paper)+'" placeholder="Your accepted paper"></label>'+
+    '<a class="primary" href="'+ICLR_URL+'" target="_blank" rel="noopener" style="align-self:end">Open iclr.cc</a></div>';
+
+  // updates
+  var D=ICLR.data,unseen=unseenCount();
+  h+='<h2>Website updates'+(unseen?' <span class="badge">'+unseen+' new</span>':'')+'</h2>';
+  if(!D){
+    h+='<div class="list"><div class="empty">'+(ICLR.loading?"Loading…":"No updates yet. They appear once the GitHub job (iclr.yml) has run.")+'</div></div>';
+  }else{
+    h+='<p class="sub" style="margin:-4px 0 10px">Watching '+D.watched+' iclr.cc pages and the ICLR blog · last checked '+timeAgo(Date.parse(D.checked))+'</p>';
+    var list=D.changes.filter(function(c){return ui.iclrAll||c.important||c.type==="info"});
+    h+='<div class="filters"><button class="ghost" data-iall="0" aria-pressed="'+!ui.iclrAll+'">Important</button><button class="ghost" data-iall="1" aria-pressed="'+!!ui.iclrAll+'">All changes</button>'+
+      (unseen&&!VIEW?'<button class="ghost" data-act="iseen">Mark all as seen</button>':'')+'</div>';
+    h+=list.length?'<ul class="list">'+list.slice(0,ui.iclrLimit).map(changeRow).join("")+'</ul>'+
+      (list.length>ui.iclrLimit?'<div class="btns" style="margin-top:10px"><button class="ghost" data-act="imore">Show more</button></div>':''):
+      '<div class="list"><div class="empty">No important changes yet.</div></div>';
+  }
+
+  // official dates
+  if(D&&D.dates&&D.dates.length){
+    var up=D.dates.filter(function(x){return x.date>=TODAY}).sort(byKey("date"));
+    h+='<h2>Official dates</h2><ul class="list">'+(up.length?up.map(function(x){var d=diff(TODAY,x.date);
+      return'<li class="row" style="grid-template-columns:1fr auto"><div><div class="t">'+esc(x.name)+'</div><div class="m">'+esc(x.raw)+'</div></div><span class="when'+(d<=7?" now":"")+'">'+(d===0?"Today":d===1?"Tomorrow":"in "+d+" days")+'</span></li>'}).join(""):'<li class="empty">No upcoming dates listed yet.</li>')+'</ul>';
+  }
+
+  // checklist
+  h+='<h2>Your checklist</h2><p class="sub" style="margin:-4px 0 6px">For a student first author based in Singapore. Suggested dates follow your plan: arrive in Singapore around Jan 8, get the US visa there, then book flights and insurance. Dates switch to official ICLR dates once they\'re announced.</p>';
+  var curPh=(PHASES.filter(function(p){return items.some(function(x){return x.phase===p.id&&!x.done})})[0]||{}).id;
+  PHASES.forEach(function(p){
+    var its=items.filter(function(x){return x.phase===p.id});if(!its.length)return;
+    var dn=its.filter(function(x){return x.done}).length;
+    h+='<div class="phase'+(p.id===curPh?" cur":"")+'"><div class="fhead"><h3>'+esc(p.name)+'</h3><span class="pmeta">'+dn+'/'+its.length+'</span></div><div class="w">'+esc(p.when)+'</div><ul class="ck-list">';
+    its.forEach(function(it){
+      var due=itemDue(it),dd=due?diff(TODAY,due):null,off=it.dk&&officialDate(it.dk)===due;
+      h+='<li class="ck-item'+(it.done?" done":"")+'"><input type="checkbox" data-iitem="'+it.id+'" '+(it.done?"checked":"")+' aria-label="Done: '+esc(it.text)+'">'+
+        '<div><div class="t">'+esc(it.text)+'</div>'+(it.detail?'<div class="m">'+esc(it.detail)+'</div>':'')+
+        (it.link?'<a class="lnk" href="'+esc(safeUrl(it.link))+'" target="_blank" rel="noopener">Open link</a>':'')+'</div>'+
+        '<div class="right">'+(due?'<span class="when'+(!it.done&&dd<0?" late":!it.done&&dd<=3?" now":"")+'">'+(off?"Official: ":"By ")+esc(fmt(due))+'</span>':'')+
+        (!VIEW?'<input type="date" class="sm" data-idue="'+it.id+'" value="'+esc(it.due)+'" aria-label="Change date"><button class="del" data-idel="'+it.id+'" aria-label="Remove">×</button>':'')+'</div></li>';
+    });
+    h+='</ul></div>';
   });
-  h+='<p class="sub" style="font-size:.85rem;margin-top:14px">Setting status to Emailed fills today\'s date and schedules a follow-up 10 days later. Adjust either date anytime.</p>';
+  if(!VIEW)h+='<div class="form"><label class="wide">Add your own item<input type="text" id="itx" placeholder="e.g. Ask labmate to proofread poster"></label>'+
+    '<label>Stage<select id="iph">'+PHASES.map(function(p){return'<option value="'+p.id+'">'+esc(p.name.split(":")[0])+'</option>'}).join("")+'</select></label>'+
+    '<label>Due (optional)<input type="date" id="idu"></label><button class="primary" data-act="iadd">Add item</button></div>';
+  h+='<p class="sub" style="font-size:.85rem;margin-top:12px">Not legal or immigration advice. Visa rules change, so confirm on the US Embassy Singapore and ICLR sites before acting.</p>';
   return h;
 }
-
-function schoolsView(){
-  var h='<div class="form"><label>University<input type="text" id="su" placeholder="e.g. University of Michigan"></label><label>Program<input type="text" id="sp" placeholder="e.g. PhD, CSE"></label>'+
-    '<label>Deadline<input type="date" id="sdl"></label><label>Portal link (optional)<input type="url" id="sl" placeholder="https://"></label>'+
-    '<button class="primary" data-act="addSchool">Add school</button></div>';
-  var active=state.schools.filter(function(s){return!SDONE[s.status]}).sort(byKey("deadline")),done=state.schools.filter(function(s){return SDONE[s.status]}).sort(byKey("deadline"));
-  h+='<h2>Applications ('+state.schools.length+')</h2>';
-  if(!state.schools.length)h+='<div class="list"><div class="empty">No schools yet. Add one above with its deadline.</div></div>';
-  active.concat(done).forEach(function(s){
-    var d=s.deadline?diff(TODAY,s.deadline):null,closed=!!SDONE[s.status],soon=!closed&&d!=null&&d<=14;
-    var lt=closed?s.status:d==null?"No deadline":d<0?(-d)+"d past deadline":d===0?"Due today":d+" days left";
-    var ck=s.checks||{},n=SCHECKS.filter(function(c){return ck[c]}).length;
-    h+='<div class="scard'+(soon?" soon":"")+(closed?" closed":"")+'"><div class="phead"><div><div class="pname">'+esc(s.name)+'</div><div class="pmeta">'+esc(s.program||"")+
-      (s.link?(s.program?' · ':'')+'<a href="'+esc(safeUrl(s.link))+'" target="_blank" rel="noopener" style="color:var(--teal)">Portal</a>':'')+'</div></div>'+
-      '<div class="right"><span class="left'+(soon?" soon":"")+'">'+esc(lt)+'</span><button class="del" data-delschool="'+s.id+'" aria-label="Remove '+esc(s.name)+'">×</button></div></div>'+
-      '<div class="pgrid"><label>Status<select data-sf="status" data-sid="'+s.id+'">'+SSTAT.map(function(x){return'<option'+(x===s.status?" selected":"")+'>'+x+'</option>'}).join("")+'</select></label>'+
-      '<label>Deadline<input type="date" data-sf="deadline" data-sid="'+s.id+'" value="'+esc(s.deadline||"")+'"></label></div>'+
-      '<div class="checks">'+SCHECKS.map(function(c){return'<label class="ck'+(ck[c]?" on":"")+'"><input type="checkbox" data-sck="'+esc(c)+'" data-sid="'+s.id+'" '+(ck[c]?"checked":"")+'>'+esc(c)+'</label>'}).join("")+'</div>'+
-      '<div class="bar" aria-label="'+n+' of '+SCHECKS.length+' done"><i style="width:'+Math.round(n/SCHECKS.length*100)+'%"></i></div>'+
-      '<textarea class="pnotes" data-sf="notes" data-sid="'+s.id+'" placeholder="Notes: recommenders, fee waiver, essay prompts…" aria-label="Notes">'+esc(s.notes||"")+'</textarea></div>';
-  });
-  return h;
+function changeRow(c){
+  var s=(state.iclr&&state.iclr.seen)||"",isNew=c.type!=="info"&&c.at>s;
+  var label={changed:"Updated",new:"New page",removed:"Removed",blog:"Blog post",info:"Started"}[c.type]||"Update";
+  var at=c.at?new Date(c.at):null,when=at?MO[at.getMonth()]+" "+at.getDate()+", "+pad(at.getHours())+":"+pad(at.getMinutes()):"";
+  var h='<li class="row change'+(isNew?" unseen":"")+(c.important?" imp":"")+'" style="grid-template-columns:1fr"><div>'+
+    '<div class="m">'+(isNew?'<b class="newdot">New</b> ':'')+esc(label)+' · '+esc(when)+'</div>'+
+    '<a href="'+esc(safeUrl(c.url))+'" target="_blank" rel="noopener" class="t">'+esc(c.title)+'</a>';
+  if(c.added&&c.added.length)h+='<ul class="diff">'+c.added.slice(0,6).map(function(x){return'<li class="add">'+esc(x)+'</li>'}).join("")+(c.added.length>6||c.more?'<li class="m">…and more</li>':'')+'</ul>';
+  if(c.removed&&c.removed.length)h+='<ul class="diff">'+c.removed.slice(0,3).map(function(x){return'<li class="rem">'+esc(x)+'</li>'}).join("")+'</ul>';
+  return h+'</div></li>';
 }
 
 /* ---------- reading ---------- */
 var ARCH={data:null,status:"",loading:false},IMAP=null;
-function archiveUrls(){
-  var h=location.hostname,parts=location.pathname.split("/").filter(Boolean),v=Math.floor(Date.now()/600000),u=[];
-  if(/\.github\.io$/i.test(h)){var user=h.split(".")[0],repo=(parts.length&&!/\.html?$/i.test(parts[0]))?parts[0]:h;
-    u.push("https://raw.githubusercontent.com/"+user+"/"+repo+"/main/feeds.json?v="+v);}
-  u.push("feeds.json?v="+v);
-  return u;
-}
 function loadArchive(force){
   if(ARCH.loading)return;ARCH.loading=true;
-  var urls=archiveUrls(),i=0;
+  var urls=dataUrls("feeds.json"),i=0;
   (function next(){
     if(i>=urls.length){ARCH.loading=false;ARCH.status="missing";IMAP=null;softRender();refreshRelays(force);return;}
     fetchWithTimeout(urls[i++],20000).then(function(t){var d=JSON.parse(t);if(!d||!d.feeds)throw new Error("bad");
@@ -619,7 +724,7 @@ function backupView(){
   h+='<h2>Backup</h2><p class="sub">Export a copy of your data, or import one (for example, from your old local tracker file).</p>'+
     '<div class="form" style="grid-template-columns:repeat(auto-fit,minmax(160px,max-content))"><button class="primary" data-act="export">Export backup</button>'+
     '<button class="ghost" data-act="import">Import backup</button><input type="file" id="imp" accept=".json,application/json" hidden></div>'+
-    '<h2>Start over</h2><p class="sub">Deletes all tasks, professors, schools, habits, feeds and history'+(SYNC.gist?", here and in the synced copy":"")+'.</p><div class="form" style="grid-template-columns:max-content"><button class="ghost" data-act="reset" style="color:var(--red)">Erase everything</button></div>';
+    '<h2>Start over</h2><p class="sub">Deletes all tasks, ICLR checklist, habits, feeds and history'+(SYNC.gist?", here and in the synced copy":"")+'.</p><div class="form" style="grid-template-columns:max-content"><button class="ghost" data-act="reset" style="color:var(--red)">Erase everything</button></div>';
   return h;
 }
 
@@ -641,7 +746,7 @@ function gistData(g){
   return Promise.resolve(JSON.parse(f.content));
 }
 function normalize(d){return migrateState(d);}
-function hasData(d){return d&&((d.tasks||[]).length||(d.profs||[]).length||(d.schools||[]).length||Object.keys(d.log||{}).length);}
+function hasData(d){return d&&((d.tasks||[]).length||(d.iclr&&d.iclr.items&&d.iclr.items.some(function(x){return x.done}))||Object.keys(d.log||{}).length);}
 function connect(){
   var t=val("tok");if(!t)return focus("tok");
   SYNC.token=t;SYNC.status="Connecting…";render();
@@ -766,18 +871,19 @@ function markReadingToday(){
 document.addEventListener("click",function(e){
   var t=e.target.closest("button");if(!t)return;var d=t.dataset;
   if(VIEW&&!(d.tab||d.shift!=null||d.ff||d.pace||d.act==="stopPace"||d.act==="startPace"||d.act==="daily"||d.act==="more"))return;
+  if(d.tab==="iclr"&&!ICLR.data)loadIclr();
   if(d.tab){if(pace&&!confirm("Leave the Daily tab? Your breathing session will stop."))return;stopPace();ui.tab=d.tab;render();if(d.tab==="reading")refreshAll(false);return;}
   if(d.shift!=null){ui.offset=+d.shift===0?-2:ui.offset+(+d.shift);render();return;}
   if(d.deltask){state.tasks=state.tasks.filter(function(x){return x.id!==d.deltask});save();return;}
-  if(d.delprof){var p=find(state.profs,d.delprof);if(p&&confirm("Remove "+p.name+"?")){state.profs=state.profs.filter(function(x){return x.id!==d.delprof});save();}return;}
-  if(d.delschool){var s=find(state.schools,d.delschool);if(s&&confirm("Remove "+s.name+"?")){state.schools=state.schools.filter(function(x){return x.id!==d.delschool});save();}return;}
   if(d.delhabit){var hb=find(state.habits,d.delhabit);if(hb&&confirm("Remove the habit \""+hb.name+"\"?")){state.habits=state.habits.filter(function(x){return x.id!==d.delhabit});save();}return;}
   if(d.delfeed){var f=find(state.feeds,d.delfeed);if(f&&confirm("Remove the feed \""+f.name+"\"?")){state.feeds=state.feeds.filter(function(x){return x.id!==d.delfeed});IMAP=null;if(ui.feedFilter===d.delfeed)ui.feedFilter="all";saveCache();save();}return;}
   if(d.readtoggle){if(state.read[d.readtoggle])delete state.read[d.readtoggle];else state.read[d.readtoggle]=TODAY;markReadingToday();save();return;}
   if(d.ff){ui.feedFilter=d.ff;ui.q="";ui.limit=50;render();var fh=document.querySelector(".filters");if(fh&&t.classList.contains("linkbtn"))fh.scrollIntoView({behavior:"smooth",block:"start"});return;}
+  if(d.iall!=null){ui.iclrAll=d.iall==="1";ui.iclrLimit=30;render();return;}
+  if(d.idel){var I=iclrState(),it=find(I.items,d.idel);if(it&&confirm("Remove \""+it.text+"\"?")){I.items=I.items.filter(function(x){return x.id!==d.idel});save();}return;}
   if(d.pace){ui.pace=d.pace;[].forEach.call(document.querySelectorAll(".rhythm"),function(b){b.classList.toggle("on",b.dataset.pace===d.pace)});return;}
   var a=d.act;
-  if(a==="addTask")addTask();else if(a==="addProf")addProf();else if(a==="addSchool")addSchool();else if(a==="addHabit")addHabit();else if(a==="addFeed")addFeed();
+  if(a==="addTask")addTask();else if(a==="addHabit")addHabit();else if(a==="addFeed")addFeed();
   else if(a==="reroll"){state.pick.salt=(state.pick.salt||0)+1;state.pick.link="";save();}
   else if(a==="refresh")refreshAll(true);
   else if(a==="connect")connect();
@@ -786,6 +892,9 @@ document.addEventListener("click",function(e){
   else if(a==="copylink"){var v=document.getElementById("vlink");v.select();(navigator.clipboard?navigator.clipboard.writeText(v.value):Promise.reject()).then(function(){t.textContent="Copied";},function(){document.execCommand("copy");t.textContent="Copied";});}
   else if(a==="stopPace")stopPace();
   else if(a==="startPace")startPace(ui.pace);
+  else if(a==="iseen"){iclrState().seen=ICLR.data&&ICLR.data.checked||new Date().toISOString();save();}
+  else if(a==="imore"){ui.iclrLimit+=30;render();}
+  else if(a==="iadd")iclrAdd();
   else if(a==="daily")runPlan(DAILY);
   else if(a==="more"){ui.limit+=50;var fl=document.getElementById("flist");if(fl)fl.innerHTML=feedListHtml();}
   else if(a==="nmStart"){state.nm={start:val("nmstart")||TODAY,history:(state.nm&&state.nm.history)||[],show:!!(state.nm&&state.nm.show)};save();}
@@ -801,11 +910,9 @@ document.addEventListener("change",function(e){
   if(d.task){state.tasks.forEach(function(x){if(x.id===d.task)x.done=t.checked});var db=document.getElementById("donebox");ui.showDone=!!db&&db.open;save();}
   else if(d.tdate){state.tasks.forEach(function(x){if(x.id===d.tdate)x.date=t.value});save();}
   else if(d.habit){var l=state.log[TODAY]||(state.log[TODAY]={});l[d.habit]=t.checked;save();}
-  else if(d.pf){var p=find(state.profs,d.pid);if(!p)return;p[d.pf]=t.value;
-    if(d.pf==="status"){if(t.value==="Emailed"){if(!p.sent)p.sent=TODAY;p.next=addDays(p.sent,10);}else if(t.value==="Followed up")p.next=addDays(TODAY,7);else if(CLOSED[t.value])p.next="";}
-    save();}
-  else if(d.sf){var s=find(state.schools,d.sid);if(!s)return;s[d.sf]=t.value;save();}
-  else if(d.sck){var s2=find(state.schools,d.sid);if(!s2)return;s2.checks=s2.checks||{};s2.checks[d.sck]=t.checked;save();}
+  else if(d.iitem){var it=find(iclrState().items,d.iitem);if(it){it.done=t.checked;save();}}
+  else if(d.idue){var it2=find(iclrState().items,d.idue);if(it2){it2.due=t.value;it2.dk="";save();}}
+  else if(t.id==="ipaper"){iclrState().paper=t.value.trim();save();}
   else if(t.id==="nmshow"){state.nm.show=t.checked;save();}
   else if(t.id==="pmin"){ui.pmin=Math.max(1,Math.min(30,+t.value||5));}
   else if(t.id==="greet"){state.greeting=t.value.trim()||"Welcome Mrs. Rohith";save();}
@@ -815,14 +922,13 @@ document.addEventListener("change",function(e){
 document.addEventListener("keydown",function(e){
   if(VIEW||e.key!=="Enter"||e.target.tagName==="TEXTAREA")return;var id=e.target.id;
   if(id==="tok")return connect();
-  if(id==="nt"||id==="nn")addTask();else if(["pn","pu","pe"].indexOf(id)>=0)addProf();else if(["su","sp","sl"].indexOf(id)>=0)addSchool();
+  if(id==="nt"||id==="nn")addTask();else if(id==="itx")iclrAdd();
   else if(id==="nh")addHabit();else if(id==="fn"||id==="fu")addFeed();
 });
+function iclrAdd(){var n=val("itx");if(!n)return focus("itx");var I=iclrState();I.items.push({id:uid(),phase:val("iph")||"now",text:n,detail:"",link:"",due:val("idu"),dk:"",done:false});save();focus("itx");}
 function val(id){var el=document.getElementById(id);return el?el.value.trim():""}
 function focus(id){var el=document.getElementById(id);if(el)el.focus();}
 function addTask(){var n=val("nt");if(!n)return focus("nt");state.tasks.push({id:uid(),title:n,date:val("nd")||TODAY,note:val("nn"),done:false});save();focus("nt");}
-function addProf(){var n=val("pn");if(!n)return focus("pn");state.profs.push({id:uid(),name:n,uni:val("pu"),email:val("pe"),status:"To email",sent:"",next:val("pd")||TODAY,notes:""});save();focus("pn");}
-function addSchool(){var n=val("su");if(!n)return focus("su");state.schools.push({id:uid(),name:n,program:val("sp"),deadline:val("sdl"),link:val("sl"),status:"Researching",checks:{},notes:""});save();focus("su");}
 function addHabit(){var n=val("nh");if(!n)return focus("nh");state.habits.push({id:uid(),name:n});save();}
 function addFeed(){
   var u=val("fu");if(!/^https?:\/\/\S+$/i.test(u)){alert("Enter a feed URL starting with http:// or https://");return focus("fu");}
@@ -842,6 +948,7 @@ function importData(f){
 
 render();
 if(state._migrated){delete state._migrated;if(!VIEW)persist();}
+loadIclr();
 if(VIEW)loadView();else{refreshAll(false);pullRemote();setInterval(pullRemote,5*60000);}
 if(VIEW)setInterval(loadView,5*60000);
 })();
